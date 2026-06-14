@@ -1,0 +1,17 @@
+{
+  "name": "benchmarking",
+  "version": "1.0.0",
+  "description": "PRNG and crypto-seeded random benchmarks across TypeScript, Zig, Nim",
+  "scripts": {
+    "build": "./build.sh"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "@huggingface/blake3-jit": "^0.0.2",
+    "@types/node": "^25.9.3",
+    "typescript": "^6.0.3"
+  }
+}
