@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { hashInto } from '@huggingface/blake3-jit';
 
+// Xorshift32 PRNG — used as the customPRNG benchmark
 class Xorshift32 {
     private state: number;
 
@@ -19,6 +20,7 @@ class Xorshift32 {
     }
 }
 
+// Benchmark 1: stdlib PRNG via Math.random()
 function benchStdRandom(iterations: number): number {
     let sum = 0;
     const start = performance.now();
@@ -30,6 +32,7 @@ function benchStdRandom(iterations: number): number {
     return end - start;
 }
 
+// Benchmark 2: custom Xorshift32 PRNG (inlined)
 function benchCustomPRNG(iterations: number): number {
     const prng = new Xorshift32(12345);
     let sum = 0;
@@ -42,6 +45,7 @@ function benchCustomPRNG(iterations: number): number {
     return end - start;
 }
 
+// Benchmark 3: BLAKE3(seed || nonce) via @huggingface/blake3-jit
 function benchBlake3Seeded(iterations: number): number {
     const seed = randomBytes(32);
     const buf = Buffer.alloc(40);
@@ -63,6 +67,6 @@ const iterations = 10_000_000;
 const stdTime = benchStdRandom(iterations);
 const customTime = benchCustomPRNG(iterations);
 const blake3Time = benchBlake3Seeded(iterations);
-console.log(`${stdTime.toFixed(2)}ms`);
-console.log(`${customTime.toFixed(2)}ms`);
-console.log(`${blake3Time.toFixed(2)}ms`);
+console.log(`std    ${stdTime.toFixed(2)}ms`);
+console.log(`custom ${customTime.toFixed(2)}ms`);
+console.log(`hash   ${blake3Time.toFixed(2)}ms`);

@@ -1,16 +1,20 @@
 import std/[random, monotimes, times, strformat, sysrand]
 
+# BLAKE3 C sources compiled alongside the Nim code
 {.compile: "blake3/blake3.c".}
 {.compile: "blake3/blake3_dispatch.c".}
 {.compile: "blake3/blake3_portable.c".}
 {.passC: "-DBLAKE3_NO_AVX2 -DBLAKE3_NO_AVX512 -DBLAKE3_NO_SSE41 -DBLAKE3_NO_SSE2".}
 
+# BLAKE3 C API bindings
 proc blake3_hasher_init(h: pointer) {.importc: "blake3_hasher_init".}
 proc blake3_hasher_update(h: pointer, data: pointer, len: csize_t) {.importc: "blake3_hasher_update".}
 proc blake3_hasher_finalize(h: pointer, output: pointer, output_len: csize_t) {.importc: "blake3_hasher_finalize".}
 
+# Blackhole sink — prevents the optimizer from eliding the computation
 var blackhole {.exportc.}: uint64
 
+# Xorshift64 PRNG for the custom benchmark
 type Xorshift64 = object
     state: uint64
 
@@ -25,6 +29,7 @@ proc next(self: var Xorshift64): uint64 =
     self.state = x
     return x
 
+# Benchmark 1: stdlib PRNG via initRand
 proc benchStdRandom(iterations: int, seed: int64): float64 =
     var rng = initRand(seed)
     var sum: uint64 = 0
@@ -35,6 +40,7 @@ proc benchStdRandom(iterations: int, seed: int64): float64 =
     blackhole = blackhole xor sum
     return (finish - start).inNanoseconds.float64 / 1_000_000.0
 
+# Benchmark 2: custom Xorshift64 PRNG
 proc benchCustomPRNG(iterations: int, seed: uint64): float64 =
     var prng = initXorshift64(seed)
     var sum: uint64 = 0
@@ -45,6 +51,7 @@ proc benchCustomPRNG(iterations: int, seed: uint64): float64 =
     blackhole = blackhole xor sum
     return (finish - start).inNanoseconds.float64 / 1_000_000.0
 
+# Benchmark 3: BLAKE3(seed || nonce) via embedded C library
 proc benchBlake3Seeded(iterations: int): float64 =
     var key: array[32, uint8]
     discard urandom(key)
@@ -68,6 +75,6 @@ proc benchBlake3Seeded(iterations: int): float64 =
 when isMainModule:
     let iterations = 10_000_000
     let seed: int64 = 12345
-    echo fmt"{benchStdRandom(iterations, seed):.2f}ms"
-    echo fmt"{benchCustomPRNG(iterations, seed.uint64):.2f}ms"
-    echo fmt"{benchBlake3Seeded(iterations):.2f}ms"
+    echo fmt"std    {benchStdRandom(iterations, seed):.2f}ms"
+    echo fmt"custom {benchCustomPRNG(iterations, seed.uint64):.2f}ms"
+    echo fmt"hash   {benchBlake3Seeded(iterations):.2f}ms"

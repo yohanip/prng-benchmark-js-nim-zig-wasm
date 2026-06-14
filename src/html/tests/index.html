@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>WASM Module Tests</title>
+<style>
+  body { font-family: 'Segoe UI', Tahoma, sans-serif; max-width: 800px; margin: 0 auto; padding: 2em; background: #1a1a2e; color: #e0e0e0; }
+  h1 { color: #e94560; }
+  .test-suite { margin: 1em 0; background: #16213e; border-radius: 6px; padding: 1em; }
+  .test-suite h2 { margin: 0 0 0.5em 0; font-size: 1.1em; }
+  .test-row { display: flex; justify-content: space-between; padding: 4px 8px; font-family: 'Courier New', monospace; font-size: 0.9em; }
+  .test-row:nth-child(even) { background: #1a1a2e; }
+  .pass { color: #2ecc71; }
+  .fail { color: #e74c3c; }
+  .pending { color: #f39c12; }
+  #status { margin: 1em 0; font-size: 1.1em; }
+  .summary-pass { color: #2ecc71; }
+  .summary-fail { color: #e74c3c; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<h1>WASM Module Tests</h1>
+<p>Verifies that exported functions return expected checksums.</p>
+<p>JS SHA-256 hash values differ from WASM BLAKE3 — only WASM cross-checked.</p>
+
+<div id="status" class="pending">Loading modules...</div>
+
+<div id="zig-suite" class="test-suite hidden">
+  <h2>Zig WASM</h2>
+  <div id="zig-tests"></div>
+</div>
+
+<div id="nim-suite" class="test-suite hidden">
+  <h2>Nim WASM (Emscripten)</h2>
+  <div id="nim-tests"></div>
+</div>
+
+<div id="summary"></div>
+
+<script>
+const tests = {
+  zig: [
+    { name: 'exports benchStdRandom', fn: (m) => { if (typeof m.benchStdRandom !== 'function') throw new Error('not a function'); } },
+    { name: 'exports benchCustomPRNG', fn: (m) => { if (typeof m.benchCustomPRNG !== 'function') throw new Error('not a function'); } },
+    { name: 'exports benchBlake3Seeded', fn: (m) => { if (typeof m.benchBlake3Seeded !== 'function') throw new Error('not a function'); } },
+    { name: 'benchStdRandom(1000, 12345n) == 3986307280n', fn: (m) => { const r = m.benchStdRandom(1000, 12345n); if (r !== 3986307280n) throw new Error(`got ${r}`); } },
+    { name: 'benchCustomPRNG(1000, 12345n) == 4232094345n', fn: (m) => { const r = m.benchCustomPRNG(1000, 12345n); if (r !== 4232094345n) throw new Error(`got ${r}`); } },
+    { name: 'benchBlake3Seeded(100) == -4100170690354712338n', fn: (m) => { const r = m.benchBlake3Seeded(100); if (r !== -4100170690354712338n) throw new Error(`got ${r}`); } },
+    { name: 'zero iterations returns 0n', fn: (m) => {
+        if (m.benchStdRandom(0, 42n) !== 0n) throw new Error('stdRandom');
+        if (m.benchCustomPRNG(0, 42n) !== 0n) throw new Error('customPRNG');
+        if (m.benchBlake3Seeded(0) !== 0n) throw new Error('blake3Seeded');
+    } },
+    { name: 'different seeds produce different values', fn: (m) => {
+        const r1 = m.benchStdRandom(100, 1n);
+        const r2 = m.benchStdRandom(100, 2n);
+        if (r1 === r2) throw new Error(`same value ${r1}`);
+    } },
+  ],
+  nim: [
+    { name: 'exports _benchStdRandom', fn: (m) => { if (typeof m._benchStdRandom !== 'function') throw new Error('not a function'); } },
+    { name: 'exports _benchCustomPRNG', fn: (m) => { if (typeof m._benchCustomPRNG !== 'function') throw new Error('not a function'); } },
+    { name: 'exports _benchBlake3Seeded', fn: (m) => { if (typeof m._benchBlake3Seeded !== 'function') throw new Error('not a function'); } },
+    { name: '_benchStdRandom(1000, 12345n) == 3986307280n', fn: (m) => { const r = m._benchStdRandom(1000, 12345n); if (r !== 3986307280n) throw new Error(`got ${r}`); } },
+    { name: '_benchCustomPRNG(1000, 12345n) == 4232094345n', fn: (m) => { const r = m._benchCustomPRNG(1000, 12345n); if (r !== 4232094345n) throw new Error(`got ${r}`); } },
+    { name: '_benchBlake3Seeded(100) == -4100170690354712338n', fn: (m) => { const r = m._benchBlake3Seeded(100); if (r !== -4100170690354712338n) throw new Error(`got ${r}`); } },
+    { name: 'zero iterations returns 0n', fn: (m) => {
+        if (m._benchStdRandom(0, 42n) !== 0n) throw new Error('stdRandom');
+        if (m._benchCustomPRNG(0, 42n) !== 0n) throw new Error('customPRNG');
+        if (m._benchBlake3Seeded(0) !== 0n) throw new Error('blake3Seeded');
+    } },
+    { name: 'matches Zig WASM checksums', fn: (m) => {
+        if (m._benchStdRandom(1000, 12345n) !== 3986307280n) throw new Error('stdRandom mismatch');
+        if (m._benchCustomPRNG(1000, 12345n) !== 4232094345n) throw new Error('customPRNG mismatch');
+        if (m._benchBlake3Seeded(100) !== -4100170690354712338n) throw new Error('blake3Seeded mismatch');
+    } },
+  ],
+};
+
+function runTests(suiteId, module, testList) {
+  const container = document.getElementById(suiteId);
+  const testsDiv = container.querySelector('.tests');
+  let passed = 0, failed = 0;
+
+  for (const t of testList) {
+    const row = document.createElement('div');
+    row.className = 'test-row';
+    const nameSpan = document.createElement('span');
+    nameSpan.textContent = t.name;
+    const resultSpan = document.createElement('span');
+    row.appendChild(nameSpan);
+    row.appendChild(resultSpan);
+    testsDiv.appendChild(row);
+
+    try {
+      t.fn(module);
+      resultSpan.textContent = 'PASS';
+      resultSpan.className = 'pass';
+      passed++;
+    } catch (e) {
+      resultSpan.textContent = 'FAIL: ' + e.message;
+      resultSpan.className = 'fail';
+      failed++;
+    }
+  }
+  return { passed, failed };
+}
+
+async function loadAndTest() {
+  const status = document.getElementById('status');
+  let totalPassed = 0, totalFailed = 0;
+
+  // Zig WASM
+  status.textContent = 'Loading Zig WASM...';
+  const zigResp = await fetch('../random_zig.wasm');
+  const zigBuf = await zigResp.arrayBuffer();
+  const zigMod = new WebAssembly.Module(zigBuf);
+  const zigInstance = new WebAssembly.Instance(zigMod);
+  const zig = zigInstance.exports;
+
+  document.getElementById('zig-suite').classList.remove('hidden');
+  const zigTestsDiv = document.getElementById('zig-tests');
+  zigTestsDiv.className = 'tests';
+  const zigResults = runTests('zig-suite', zig, tests.zig);
+  totalPassed += zigResults.passed;
+  totalFailed += zigResults.failed;
+  document.querySelector('#zig-suite h2').textContent += ` (${zigResults.passed}/${zigResults.passed + zigResults.failed})`;
+
+  // Nim WASM via Emscripten
+  status.textContent = 'Loading Nim WASM (Emscripten)...';
+  await new Promise((resolve, reject) => {
+    window.Module = {};
+    window.Module['locateFile'] = (path) => '../' + path;
+    window.Module['onRuntimeInitialized'] = resolve;
+    window.Module['onAbort'] = reject;
+
+    const script = document.createElement('script');
+    script.src = '../random_nim.js';
+    document.body.appendChild(script);
+  });
+
+  document.getElementById('nim-suite').classList.remove('hidden');
+  const nimTestsDiv = document.getElementById('nim-tests');
+  nimTestsDiv.className = 'tests';
+  const nimResults = runTests('nim-suite', window.Module, tests.nim);
+  totalPassed += nimResults.passed;
+  totalFailed += nimResults.failed;
+  document.querySelector('#nim-suite h2').textContent += ` (${nimResults.passed}/${nimResults.passed + nimResults.failed})`;
+
+  // Summary
+  status.textContent = '';
+  const summary = document.getElementById('summary');
+  summary.textContent = `Total: ${totalPassed}/${totalPassed + totalFailed} tests passed`;
+  summary.className = totalFailed === 0 ? 'summary-pass' : 'summary-fail';
+}
+
+loadAndTest().catch(e => {
+  document.getElementById('status').textContent = 'FATAL: ' + e.message;
+  document.getElementById('status').className = 'fail';
+});
+</script>
+</body>
+</html>

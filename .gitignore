@@ -1,2 +1,21 @@
-/node_modules
-/out
+# Compiled native binaries
+out/
+
+# Generated WASM + copied web assets
+public/
+
+# Dependencies
+node_modules/
+
+# OS junk
+.DS_Store
+Thumbs.db
+
+# Nim compilation cache
+nimcache/
+*.o
+
+# Editor temp files
+*.swp
+*.swo
+*~

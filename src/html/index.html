@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PRNG Benchmark: JS vs Zig WASM vs Nim WASM</title>
+<link rel="icon" type="image/png" href="favicon.png">
+<style>
+  body { font-family: 'Segoe UI', Tahoma, sans-serif; max-width: 800px; margin: 0 auto; padding: 2em; background: #1a1a2e; color: #e0e0e0; }
+  h1 { color: #e94560; }
+  button { background: #e94560; color: #fff; border: none; padding: 12px 32px; font-size: 1.1em; border-radius: 6px; cursor: pointer; margin: 1em 0; transition: background 0.2s; }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  button:not(:disabled):hover { background: #ff6b81; }
+  table { width: 100%; border-collapse: collapse; margin-top: 1em; }
+  th, td { padding: 10px 14px; text-align: right; border-bottom: 1px solid #333; }
+  th { background: #16213e; color: #e94560; }
+  td { font-family: 'Courier New', monospace; }
+  td:first-child { text-align: left; font-weight: bold; color: #0f3460; }
+  .status { margin: 0.5em 0; font-size: 0.9em; color: #888; }
+  .ready { color: #2ecc71; }
+  .loading { color: #f39c12; }
+  .error { color: #e74c3c; }
+  #progress-log { margin-top: 1em; max-height: 200px; overflow-y: auto; font-family: 'Courier New', monospace; font-size: 0.85em; background: #16213e; padding: 10px; border-radius: 4px; }
+  .log-entry { margin: 2px 0; }
+  .log-active { color: #f39c12; }
+  .log-done { color: #2ecc71; }
+</style>
+</head>
+<body>
+<h1>PRNG Benchmark</h1>
+<p>10 million iterations each. Times in milliseconds (lower is better).</p>
+<p>JS uses SHA-256; WASM uses BLAKE3.</p>
+
+<div id="js-status" class="status loading">JS benchmark: loading...</div>
+<div id="zig-status" class="status loading">Zig WASM: loading...</div>
+<div id="nim-status" class="status loading">Nim WASM: loading...</div>
+
+<button id="run-btn" disabled onclick="runBenchmark()">Loading modules...</button>
+
+<div id="progress-log" style="display:none"></div>
+
+<table id="results" style="display:none">
+  <thead>
+    <tr><th>Language</th><th>stdRandom</th><th>customPRNG</th><th>blake3Seed</th></tr>
+  </thead>
+  <tbody></tbody>
+</table>
+
+<div id="error" style="display:none" class="error"></div>
+
+<script src="random.js"></script>
+
+<script>
+const ITERATIONS = 10_000_000;
+let zigInstance = null;    // Set once Zig WASM finishes loading
+let nimReady = false;      // Set once Nim Emscripten runtime initializes
+let jsReady = false;       // Always true — JS is inline
+
+const log = document.getElementById('progress-log');
+
+function logMsg(msg, cls) {
+  if (log.style.display === 'none') log.style.display = '';
+  const div = document.createElement('div');
+  div.className = 'log-entry' + (cls ? ' ' + cls : '');
+  div.textContent = msg;
+  log.appendChild(div);
+  log.scrollTop = log.scrollHeight;
+}
+
+function logActive(msg) { logMsg('> ' + msg, 'log-active'); }
+function logDone(msg) { logMsg('✓ ' + msg, 'log-done'); }
+
+function yieldToBrowser() {
+  return new Promise(r => setTimeout(r, 0));
+}
+
+function maybeEnableButton() {
+  if (jsReady && zigInstance && nimReady) {
+    document.getElementById('run-btn').disabled = false;
+    document.getElementById('run-btn').textContent = 'Run Benchmark';
+    logDone('All modules ready');
+  }
+}
+
+function benchWASM(fn, ...args) {
+  const start = performance.now();
+  fn(...args);
+  return performance.now() - start;
+}
+
+// Load Zig WASM (zero imports — instantiate directly)
+fetch('random_zig.wasm')
+  .then(r => r.arrayBuffer())
+  .then(buf => WebAssembly.instantiate(buf, {}))
+  .then(({ instance }) => {
+    zigInstance = instance.exports;
+    document.getElementById('zig-status').textContent = 'Zig WASM: ready';
+    document.getElementById('zig-status').className = 'status ready';
+    maybeEnableButton();
+  })
+  .catch(e => {
+    document.getElementById('zig-status').textContent = 'Zig WASM: failed to load';
+    document.getElementById('zig-status').className = 'status error';
+  });
+
+// Mark JS as ready
+jsReady = true;
+document.getElementById('js-status').textContent = 'JS benchmark: ready';
+document.getElementById('js-status').className = 'status ready';
+maybeEnableButton();
+
+// Set up Nim Module before loading the emscripten glue
+var Module = {};
+Module['locateFile'] = function(path) {
+  return path;
+};
+Module['onRuntimeInitialized'] = function() {
+  nimReady = true;
+  document.getElementById('nim-status').textContent = 'Nim WASM: ready';
+  document.getElementById('nim-status').className = 'status ready';
+  maybeEnableButton();
+};
+</script>
+<script src="random_nim.js"></script>
+<script>
+async function runBenchmark() {
+  const btn = document.getElementById('run-btn');
+  btn.disabled = true;
+  btn.textContent = 'Running...';
+  document.getElementById('error').style.display = 'none';
+
+  try {
+    const results = [];
+
+    // JS (plain)
+    logActive('JavaScript: stdRandom...');
+    await yieldToBrowser();
+    results.push({ lang: 'JavaScript' });
+    results[0].std = benchJS.stdRandom();
+    logDone('JavaScript: stdRandom done');
+    await yieldToBrowser();
+
+    logActive('JavaScript: customPRNG...');
+    await yieldToBrowser();
+    results[0].custom = benchJS.customPRNG();
+    logDone('JavaScript: customPRNG done');
+    await yieldToBrowser();
+
+    logActive('JavaScript: blake3Seeded (SHA-256)...');
+    await yieldToBrowser();
+    results[0].blake3 = benchJS.blake3Seeded();
+    logDone('JavaScript: blake3Seeded done');
+    await yieldToBrowser();
+
+    // Zig WASM
+    logActive('Zig WASM: stdRandom...');
+    await yieldToBrowser();
+    const zig = zigInstance;
+    results.push({ lang: 'Zig (WASM)' });
+    results[1].std = benchWASM(zig.benchStdRandom, ITERATIONS, 12345n);
+    logDone('Zig WASM: stdRandom done');
+    await yieldToBrowser();
+
+    logActive('Zig WASM: customPRNG...');
+    await yieldToBrowser();
+    results[1].custom = benchWASM(zig.benchCustomPRNG, ITERATIONS, 12345n);
+    logDone('Zig WASM: customPRNG done');
+    await yieldToBrowser();
+
+    logActive('Zig WASM: blake3Seeded (BLAKE3)...');
+    await yieldToBrowser();
+    results[1].blake3 = benchWASM(zig.benchBlake3Seeded, ITERATIONS);
+    logDone('Zig WASM: blake3Seeded done');
+    await yieldToBrowser();
+
+    // Nim WASM
+    logActive('Nim WASM: stdRandom...');
+    await yieldToBrowser();
+    const nim = Module;
+    results.push({ lang: 'Nim (WASM)' });
+    results[2].std = benchWASM(nim._benchStdRandom, ITERATIONS, 12345n);
+    logDone('Nim WASM: stdRandom done');
+    await yieldToBrowser();
+
+    logActive('Nim WASM: customPRNG...');
+    await yieldToBrowser();
+    results[2].custom = benchWASM(nim._benchCustomPRNG, ITERATIONS, 12345n);
+    logDone('Nim WASM: customPRNG done');
+    await yieldToBrowser();
+
+    logActive('Nim WASM: blake3Seeded (BLAKE3)...');
+    await yieldToBrowser();
+    results[2].blake3 = benchWASM(nim._benchBlake3Seeded, ITERATIONS);
+    logDone('Nim WASM: blake3Seeded done');
+    await yieldToBrowser();
+
+    displayResults(results);
+    logDone('All benchmarks complete');
+  } catch (e) {
+    const errDiv = document.getElementById('error');
+    errDiv.textContent = 'Error: ' + e.message;
+    errDiv.style.display = 'block';
+    logActive('FAILED: ' + e.message);
+  }
+
+  btn.disabled = false;
+  btn.textContent = 'Run Benchmark';
+}
+
+function displayResults(results) {
+  const tbody = document.querySelector('#results tbody');
+  tbody.innerHTML = '';
+  for (const r of results) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${r.lang}</td>
+      <td>${r.std.toFixed(2)}ms</td>
+      <td>${r.custom.toFixed(2)}ms</td>
+      <td>${r.blake3.toFixed(2)}ms</td>`;
+    tbody.appendChild(tr);
+  }
+  document.getElementById('results').style.display = '';
+}
+</script>
+</body>
+</html>

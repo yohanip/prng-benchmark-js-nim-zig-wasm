@@ -42,3 +42,33 @@ Refactor so that `src/` contains source code and `out/` contains compiled binari
 ## Prompt 3 — Dump Prompts
 
 Dump all of my previous prompts into a file named `PROMPTS.md`.
+
+## Prompt 4 — Batch Script
+
+Add and execute a bash script that runs all the binaries at once, just one command.
+
+## Prompt 5 — Explain Zig Slowness
+
+Create INFO.md explaining why Zig is slower than Nim across all benchmarks. Always add any user prompts to PROMPTS.md.
+
+## Prompt 6 — WebAssembly Browser Benchmarks
+
+Create an index.html with a benchmark button that calls plain JS + optimized WASM compiled from Nim and Zig, serving from ./public via basic-http-server. Document the WASM build steps.
+
+## Convention: Keep Docs In Sync
+
+Always update INFO.md and README.md with every modification to the project. They must reflect the current state of the code, build process, tests, and any new requirements or conventions established.
+
+## Prompt 7 — Refactor public/ Sources to src/
+
+Move source files (index.html, favicon.png, random.js, tests/) from public/ into src/html/ since public/ should only contain generated output. Update build.sh to copy them to public/ during the build. Update all docs.
+
+## Prompt 8 — Remove run.sh
+
+Remove run.sh since build.sh already compiles and runs everything. Ensure build.sh generates all required output files in `out/` and `public/`.
+
+## Prompt 10 — WASM Benchmarks in build.sh
+
+Add `--no-build` flag to build.sh that skips compilation and only runs benchmarks. Also add WASM benchmark runs (Zig + Nim via Node.js) to the benchmark table alongside native runs. Create `bench_wasm.mjs` that loads both WASM modules and outputs results in the same format as native binaries.
+
+Test both Nim WASM variants (with and without `--passC:-O3 --passL:-O3`) by compiling and benchmarking in Node.js. Results show -O3 produces smaller (15KB vs 51KB WASM, 8.4KB vs 58KB JS) and faster WASM (stdRandom ~23ms vs ~30ms, blake3Seeded ~3750ms vs ~4200ms). Restore the -O3 flags in build.sh and update all docs with corrected file sizes and benchmarks.

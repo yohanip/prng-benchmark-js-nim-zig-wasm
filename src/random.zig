@@ -2,6 +2,7 @@ const std = @import("std");
 const Io = std.Io;
 const Blake3 = std.crypto.hash.Blake3;
 
+// Generic Xorshift64 — instantiated at comptime for flexibility
 fn Xorshift64(comptime T: type) type {
     return struct {
         state: T,
@@ -23,6 +24,7 @@ fn Xorshift64(comptime T: type) type {
     };
 }
 
+// Benchmark 1: stdlib PRNG via std.Random.DefaultPrng
 fn benchStdRandom(iterations: u64, seed: u64, io: Io) f64 {
     var prng = std.Random.DefaultPrng.init(seed);
     const r = prng.random();
@@ -36,6 +38,7 @@ fn benchStdRandom(iterations: u64, seed: u64, io: Io) f64 {
     return @as(f64, @floatFromInt(t_end - start)) / 1_000_000.0;
 }
 
+// Benchmark 2: custom Xorshift64 PRNG
 fn benchCustomPRNG(iterations: u64, seed: u64, io: Io) f64 {
     var prng = Xorshift64(u64).init(seed);
     var sum: u64 = 0;
@@ -48,6 +51,7 @@ fn benchCustomPRNG(iterations: u64, seed: u64, io: Io) f64 {
     return @as(f64, @floatFromInt(t_end - start)) / 1_000_000.0;
 }
 
+// Benchmark 3: BLAKE3(seed || nonce) via std.crypto.hash.Blake3
 fn benchBlake3Seeded(iterations: u64, seed: u64, io: Io) f64 {
     var key: [32]u8 = undefined;
     for (&key, 0..) |*b, i| { b.* = @truncate(seed +% @as(u64, i)); }
